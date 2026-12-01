@@ -13,7 +13,7 @@ Incus es el gestor de contenedores e hipervisor ligero del proyecto Linux Contai
 
 ## Qué es Incus y de dónde viene
 
-Incus nació en agosto de 2023 como un fork comunitario de LXD, el proyecto que Canonical llevaba manteniendo desde 2014. Canonical empezó a exigir a los colaboradores externos firmar un acuerdo (CLA) que le daba control total sobre el código, y el mismo equipo que había creado LXD decidió forkearlo bajo el proyecto Linux Containers para mantenerlo 100% comunitario ([The Register](https://www.theregister.com/software/2023/08/04/incus-a-new-fork-of-canonicals-lxd-containervisor/)). La versión LTS actual es Incus 7.0, publicada en mayo de 2026 con soporte hasta 2031.
+Incus nació en agosto de 2023 como un fork comunitario de LXD, el proyecto que Canonical llevaba manteniendo desde 2014. Canonical empezó a exigir a los colaboradores externos firmar un acuerdo (CLA) que le daba control total sobre el código, y el mismo equipo que había creado LXD decidió forkearlo bajo el proyecto Linux Containers para mantenerlo 100% comunitario ([The Register](https://www.theregister.com/2023/08/04/incus_lxd_fork/)). La versión LTS actual es Incus 7.0, publicada en mayo de 2026 con soporte hasta 2031.
 
 En la práctica, Incus es a LXC lo que `virsh`/`libvirt` es a QEMU/KVM: una capa de gestión (API REST, CLI, red, storage, migración) sobre una tecnología de bajo nivel que ya existía. Si ya usas [KVM y libvirt](/blog/kvm-libvirt-virtualizacion-nativa-linux/), Incus te resultará familiar — de hecho gestiona ambas cosas, contenedores LXC y VMs QEMU, con la misma CLI.
 
