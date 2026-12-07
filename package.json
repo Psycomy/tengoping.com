@@ -33,7 +33,7 @@
     "eslint-plugin-astro": "^3.2.2",
     "husky": "^9.1.7",
     "linkinator": "^8.1.0",
-    "lint-staged": "^17.6.2",
+    "lint-staged": "^17.6.3",
     "prettier": "^3.10.1",
     "prettier-plugin-astro": "^1.1.2",
     "typescript-eslint": "^8.74.0"
