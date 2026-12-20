@@ -3,6 +3,7 @@ title: 'Multipath en Linux: failover y HA con cabinas SAN'
 description: 'Configura DM-Multipath en Linux para eliminar puntos únicos de fallo hacia la cabina SAN: instalación, multipath.conf y failover.'
 author: 'antonio'
 pubDate: 2026-08-01T14:00:00
+updatedDate: 2026-12-20
 category: 'Hardware'
 tags: ['Multipath', 'SAN', 'Storage', 'Sysadmin']
 image: '../../assets/images/multipath-san.jpg'
@@ -26,14 +27,14 @@ Todo esto se apoya en el subsistema **device-mapper** del kernel, el mismo que u
 
 ## WWID: cómo identifica multipath la misma LUN
 
-Cada LUN expuesta por la cabina tiene un **WWID** (World Wide Identifier), un identificador único y persistente entre reinicios que no cambia aunque cambie el nombre del dispositivo (`/dev/sdX`) o el orden en que el kernel lo detecta. Multipath usa el WWID para reconocer que `/dev/sda`, `/dev/sdb`, `/dev/sdc` y `/dev/sdd` son en realidad la misma LUN vista por cuatro rutas distintas, y las agrupa bajo un único dispositivo lógico, típicamente en `/dev/mapper/`.
+Cada LUN expuesta por la cabina tiene un **WWID** (World Wide Identifier), un identificador único y persistente entre reinicios que no cambia aunque cambie el nombre del dispositivo (`/dev/sdX`) o el orden en que el kernel lo detecta. Multipath usa el WWID para reconocer que `/dev/sdb`, `/dev/sdc`, `/dev/sdd` y `/dev/sde` son en realidad la misma LUN vista por cuatro rutas distintas, y las agrupa bajo un único dispositivo lógico, típicamente en `/dev/mapper/`.
 
 ```
 Servidor                                        Cabina SAN
-  ├── HBA1 → Switch FC A → Controladora A   →   /dev/sda
-  ├── HBA1 → Switch FC A → Controladora B   →   /dev/sdb
-  ├── HBA2 → Switch FC B → Controladora A   →   /dev/sdc
-  └── HBA2 → Switch FC B → Controladora B   →   /dev/sdd
+  ├── HBA1 → Switch FC A → Controladora A   →   /dev/sdb
+  ├── HBA1 → Switch FC A → Controladora B   →   /dev/sdc
+  ├── HBA2 → Switch FC B → Controladora A   →   /dev/sdd
+  └── HBA2 → Switch FC B → Controladora B   →   /dev/sde
 
 multipath agrupa las 4 rutas por su WWID común
                      │
@@ -43,7 +44,8 @@ multipath agrupa las 4 rutas por su WWID común
 
 ```bash
 # Consultar el WWID que multipath asignaría a un dispositivo
-scsi_id --whitelisted --device=/dev/sda
+# scsi_id no suele estar en el PATH: /lib/udev/scsi_id (Debian/Ubuntu) o /usr/lib/udev/scsi_id (RHEL)
+sudo /lib/udev/scsi_id --whitelisted --device=/dev/sdb
 ```
 
 > [!NOTE]
@@ -133,7 +135,7 @@ multipaths {
 - `followover` — solo hace failback automático si la primera ruta del grupo original vuelve activa (evita "flapping" cuando solo se recupera una ruta secundaria).
 - un número — retrasa el failback ese número de segundos, útil para evitar oscilaciones si una ruta es inestable.
 
-**`find_multipaths`** controla si multipath intenta crear mapas sobre cualquier dispositivo con más de una ruta detectada o solo sobre los ya conocidos. El valor por defecto interno de la herramienta es `off`, pero tanto `mpathconf` en RHEL como buena parte de las guías de referencia generan configuraciones con `find_multipaths yes` (o `on`), que simplifica la administración: solo hay que poner en la lista negra lo que _no_ quieres multipathear, en vez de dar de alta explícitamente cada LUN.
+**`find_multipaths`** controla si multipath intenta crear mapas sobre cualquier dispositivo con más de una ruta detectada o solo sobre los ya conocidos. El valor por defecto interno en las versiones actuales es `strict` (solo se agrupan dispositivos cuyo WWID ya figura en `/etc/multipath/wwids`; los nuevos se dan de alta a mano), pero tanto `mpathconf` en RHEL como buena parte de las guías de referencia generan configuraciones con `find_multipaths yes` (o `on`), que simplifica la administración: solo hay que poner en la lista negra lo que _no_ quieres multipathear, en vez de dar de alta explícitamente cada LUN.
 
 > [!IMPORTANT]
 > Después de editar `multipath.conf` hay que regenerar el initramfs si el sistema arranca desde una LUN multipatheada, o el cambio no se aplicará en el siguiente arranque: `update-initramfs -u -k all` en Debian/Ubuntu, `dracut -f` en RHEL/SUSE.
@@ -192,7 +194,7 @@ devices {
 - **`prio alua`**: le dice a multipath que calcule la prioridad de cada ruta consultando el estado ALUA reportado por la cabina en lugar de usar un valor fijo.
 
 > [!NOTE]
-> Desde el kernel 4.4, Linux detecta automáticamente el soporte ALUA en dispositivos SCSI-3 compatibles y aplica `hardware_handler`/`prio alua` sin necesidad de declararlo a mano en la mayoría de los casos. Aun así, revisar la sección `devices` recomendada por el fabricante de tu cabina evita sorpresas si el autodetect falla o el array necesita un ajuste fino, como `no_path_retry queue` en vez de un valor numérico.
+> Desde el kernel 4.3, Linux selecciona automáticamente el manejador de hardware al detectar el dispositivo SCSI, y multipath autodetecta ALUA (`detect_prio yes` por defecto) y elige el priorizador adecuado, así que en la mayoría de los casos no hace falta declararlo a mano. Aun así, revisar la sección `devices` recomendada por el fabricante de tu cabina evita sorpresas si el autodetect falla o el array necesita un ajuste fino, como `no_path_retry queue` en vez de un valor numérico.
 
 ## Construir sobre el dispositivo multipath, no sobre /dev/sdX
 
@@ -239,7 +241,7 @@ sudo multipath -W            # reconstruye el fichero con solo los mapas actuale
 El nivel de detalle de la salida se controla con `-v <nivel>`: `-v0` no imprime nada, `-v1` solo nombres y WWID, `-v2` es el nivel por defecto (topología), y `-v3` vuelca además todas las rutas detectadas durante el escaneo, el nivel que más se usa al depurar por qué una LUN no aparece.
 
 > [!NOTE]
-> Con `multipathd` en ejecución (el caso normal), `-f`, `-F` y `-r` delegan la operación en el demonio en vez de tocar los mapas directamente — por eso el resultado es el mismo que usar los comandos equivalentes de `multipathd` que ves a continuación.
+> Con `multipathd` en ejecución (el caso normal), `-f`, `-F` y `-r` delegan la operación en el demonio en vez de tocar los mapas directamente — de ahí que tengan un equivalente directo en los comandos de `multipathd` que ves a continuación (`multipathd del map`, por ejemplo, para `-f`).
 
 ## Comandos de administración con multipathd
 
@@ -262,20 +264,26 @@ sudo multipathd reconfigure all
 Para retirar un mapa multipath (por ejemplo, antes de desconectar una LUN que ya no se usa):
 
 ```bash
-sudo multipathd flush -f datos-oracle
+sudo multipath -f datos-oracle
+
+# Equivalente hablando directamente con el demonio
+sudo multipathd del map datos-oracle
 ```
 
 > [!CAUTION]
-> `multipathd flush` falla —correctamente— si el mapa o alguna de sus particiones está en uso (montado, con un LV activo encima, etc.). No fuerces el desmontaje solo para poder ejecutar el flush: si el volumen sigue en uso, hay datos o procesos dependiendo de él.
+> `multipath -f` (o `multipathd del map`) falla —correctamente— si el mapa o alguna de sus particiones está en uso (montado, con un LV activo encima, etc.). No fuerces el desmontaje solo para poder ejecutar el flush: si el volumen sigue en uso, hay datos o procesos dependiendo de él.
 
 Cuando añades nuevas LUNs desde la cabina sin reiniciar el servidor, primero hay que forzar el reescaneo SCSI y luego que multipath las detecte:
 
 ```bash
-# Reescanea el bus SCSI en busca de nuevos dispositivos (paquete sg3-utils / scsitools)
+# Reescanea el bus SCSI en busca de nuevos dispositivos
+# Paquete sg3-utils (Debian/Ubuntu) o sg3_utils (RHEL); si mapeas LUNs por primera vez, ejecútalo dos veces
+# (la primera pasada solo añade la LUN 0, según la guía de Red Hat)
 sudo rescan-scsi-bus.sh
 
-# Fuerza a multipath a reconocer las LUNs nuevas
-sudo multipath -v3
+# Fuerza a multipathd a reconocer las LUNs nuevas y comprueba el resultado
+sudo multipathd reconfigure
+sudo multipath -ll
 ```
 
 ## Fibre Channel vs. iSCSI: qué cambia
@@ -292,23 +300,28 @@ La configuración de multipath en sí (`multipath.conf`, `multipathd`, `multipat
 
 - **Multipath no ve ninguna ruta nueva tras añadir una LUN**: revisa primero que el reescaneo SCSI (`rescan-scsi-bus.sh` o, en iSCSI, `iscsiadm -m session --rescan`) haya detectado el dispositivo a nivel de kernel (`lsscsi`, `dmesg`) antes de culpar a multipath.
 - **Aparecen discos locales como dispositivos multipath**: normalmente indica `find_multipaths` mal ajustado o un `blacklist` incompleto; añade el `devnode` o el WWID del disco local a la sección `blacklist`.
-- **El failback no ocurre aunque la ruta ya está `running`**: comprueba el valor de `failback` — con `manual` es comportamiento esperado y hay que forzarlo con `multipathd reconfigure`.
+- **El failback no ocurre aunque la ruta ya está `running`**: comprueba el valor de `failback` — con `manual` (de hecho, el valor por defecto de multipath) es comportamiento esperado y hay que forzarlo con `multipathd switchgroup map <alias> group <n>`; `multipathd reconfigure` solo relee la configuración.
 - **Logs del demonio**: `multipathd` registra vía syslog/journal; para revisar eventos de path down/up o reconfiguraciones, usa `journalctl -u multipathd`, que se explica con más detalle en el artículo sobre [journalctl y los logs de systemd](/blog/journalctl-domina-logs-systemd/).
 
 ## Cómo probar el failover de verdad
 
 Tener `multipath -ll` con buena pinta no es lo mismo que confirmar que el failover funciona bajo carga. Antes de dar por buena una configuración en producción, conviene un test controlado en un entorno de pruebas:
 
-1. **Genera I/O sostenido** contra el dispositivo multipath —nunca contra un `/dev/sdX` individual—:
+1. **Genera I/O sostenido de solo lectura** contra el dispositivo multipath —nunca contra un `/dev/sdX` individual—:
 
    ```bash
-   # Escritura secuencial continua durante la prueba
-   sudo dd if=/dev/zero of=/dev/mapper/datos-oracle bs=1M count=10000 oflag=direct &
+   # Lectura secuencial continua durante la prueba (no modifica datos)
+   sudo dd if=/dev/mapper/datos-oracle of=/dev/null bs=1M count=10000 iflag=direct &
 
-   # O, con fio, un patrón más realista de I/O aleatoria
+   # O, con fio, un patrón de I/O aleatoria; --readonly impide cualquier escritura
    sudo fio --name=failover-test --filename=/dev/mapper/datos-oracle \
-     --rw=randrw --bs=4k --iodepth=16 --numjobs=4 --runtime=120 --time_based
+     --readonly --rw=randread --bs=4k --iodepth=16 --numjobs=4 --runtime=120 --time_based
    ```
+
+   Con lectura ya compruebas que el I/O sobrevive a la caída de una ruta. Si necesitas probar también escrituras, hazlo solo sobre una LUN de pruebas vacía y dedicada a ello:
+
+   > [!CAUTION]
+   > Escribir directamente sobre `/dev/mapper/...` (con `dd if=/dev/zero`, o con `fio --rw=write`/`randrw`) **destruye los datos de la LUN**: filesystem, tabla de particiones o volúmenes LVM incluidos. Ejecútalo únicamente sobre una LUN de pruebas sin datos, y comprueba el alias y el WWID con `multipath -ll` antes de lanzar el comando. Nunca lo hagas sobre una LUN real.
 
 2. **Observa el estado de las rutas y el throughput en paralelo**, en otra terminal:
 
@@ -321,7 +334,7 @@ Tener `multipath -ll` con buena pinta no es lo mismo que confirmar que el failov
 
 4. **Confirma en `multipath -ll`** que la ruta caída pasa a `failed faulty running` (o desaparece del grupo activo) y que el I/O de `dd`/`fio` sigue avanzando sin errores. Con `no_path_retry` bien configurado, el throughput puede caer un momento pero el proceso no debería cortarse.
 
-5. **Restaura la ruta** y confirma el failback según el valor de `failback` configurado: con `immediate` se recupera enseguida; con `manual` hay que forzarlo con `multipathd reconfigure`.
+5. **Restaura la ruta** y confirma el failback según el valor de `failback` configurado: con `immediate` se recupera enseguida; con `manual` hay que forzarlo con `multipathd switchgroup map <alias> group <n>` (los grupos se numeran desde 1, en el orden que ves en `multipath -ll`).
 
 > [!TIP]
 > Repite la prueba derribando cada ruta por turnos, no solo una. Es habitual que una configuración soporte perder una ruta sin problema pero tenga un error de zoning o de VLAN que deja huérfana a otra en cuanto también falla esa segunda ruta — solo se detecta probándolas todas.
