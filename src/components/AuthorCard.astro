@@ -33,6 +33,11 @@ const { author } = Astro.props;
             [twitter]
           </a>
         )}
+        {author.social.web && (
+          <a href={author.social.web} target="_blank" rel="noopener noreferrer">
+            [web]
+          </a>
+        )}
         {author.social.github && (
           <a href={author.social.github} target="_blank" rel="noopener noreferrer">
             [github]

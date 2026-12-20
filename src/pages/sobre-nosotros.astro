@@ -68,6 +68,11 @@ const posts = (await getCollection('blog', ({ data }) => !data.draft)).sort(
                   Twitter
                 </a>
               )}
+              {author.social.web && (
+                <a href={author.social.web} target="_blank" rel="noopener noreferrer">
+                  Web
+                </a>
+              )}
               {author.social.github && (
                 <a href={author.social.github} target="_blank" rel="noopener noreferrer">
                   GitHub

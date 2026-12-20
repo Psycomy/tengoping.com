@@ -51,8 +51,8 @@ const authorPageUrl = authorData
 
 const authorSocial = authorData?.social;
 const authorSameAs = authorSocial
-  ? [authorSocial.github, authorSocial.twitter, authorSocial.linkedin].filter((v): v is string =>
-      Boolean(v)
+  ? [authorSocial.web, authorSocial.github, authorSocial.twitter, authorSocial.linkedin].filter(
+      (v): v is string => Boolean(v)
     )
   : [];
 
