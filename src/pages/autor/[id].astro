@@ -22,9 +22,12 @@ export const getStaticPaths = (async () => {
 const { author, posts } = Astro.props;
 
 const authorSocial = author.social;
-const authorSameAs = [authorSocial.github, authorSocial.twitter, authorSocial.linkedin].filter(
-  (v): v is string => Boolean(v)
-);
+const authorSameAs = [
+  authorSocial.web,
+  authorSocial.github,
+  authorSocial.twitter,
+  authorSocial.linkedin,
+].filter((v): v is string => Boolean(v));
 const personSchema = {
   '@context': 'https://schema.org',
   '@type': 'Person',
@@ -65,6 +68,11 @@ const personSchema = {
             {author.social.twitter && (
               <a href={author.social.twitter} target="_blank" rel="noopener noreferrer">
                 [twitter]
+              </a>
+            )}
+            {author.social.web && (
+              <a href={author.social.web} target="_blank" rel="noopener noreferrer">
+                [web]
               </a>
             )}
             {author.social.github && (

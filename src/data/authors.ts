@@ -1,6 +1,7 @@
 import authorsJson from './authors.json';
 
 export interface AuthorSocial {
+  web?: string;
   github?: string;
   twitter?: string;
   linkedin?: string;
