@@ -1,0 +1,338 @@
+---
+title: 'Cómo resucitar un iPad mini de 2012 con jailbreak'
+description: 'Recuperé un iPad mini 1ª gen con iOS 9.3.5: jailbreak untethered, YouTube, navegador moderno y estética iOS 26, con problemas y soluciones reales.'
+author: 'antonio'
+pubDate: 2026-12-19
+category: 'Hardware'
+tags: ['iPad', 'Jailbreak', 'iOS', 'Homelab']
+image: '../../assets/images/hw-ipad-mini.jpg'
+draft: false
+---
+
+import Figure from '@components/Figure.astro';
+
+El iPad mini de primera generación (`iPad2,5`, chip A5, 512 MB de RAM, 2012) se quedó en **iOS 9.3.5**, su última versión (solo los modelos con datos móviles llegaron a la 9.3.6). En 2026 casi nada del App Store es compatible con él, el navegador Safari no abre media web y YouTube hace años que dejó de reproducir. Es un aparato con buena pantalla tirado en un cajón.
+
+En este artículo explico cómo conseguí recuperar un dispositivo prácticamente obsoleto y convertirlo en algo útil de nuevo gracias al jailbreak, un tema visual renovado, YouTube y un navegador actualizado. Y, por supuesto, cuento también los errores y dificultades que surgieron durante el proceso.
+
+Lo hice en dos tardes-noches por SSH, con un agente de IA ([Hermes](https://hermes-agent.nousresearch.com/docs)) corriendo en mi homelab y dejando anotado cada cambio con su copia de seguridad.
+
+**Qué conseguí:**
+
+- YouTube funcionando (a 360p).
+- Un navegador moderno que abre webs actuales.
+- Aspecto estilo iOS 26: iconos, fondo y reloj de bloqueo.
+- Una tienda alternativa (AppDrop) para instalar apps antiguas.
+- Un jailbreak que sobrevive a los reinicios.
+
+> [!WARNING]
+> Esto es un iPad antiguo, sin datos importantes y en mi red local. Hacer jailbreak invalida la garantía (la suya caducó hace años) y abre una superficie de ataque que en un iPad moderno no querrías. iOS 9 no recibe parches de seguridad desde hace años: no inicies sesión con cuentas importantes y, si puedes, ponlo en una red de invitados. Haz copia antes de tocar nada.
+
+## Punto de partida
+
+| Dato      | Detalle                                                                   |
+| --------- | ------------------------------------------------------------------------- |
+| Modelo    | iPad mini 1ª gen (`iPad2,5`)                                              |
+| Sistema   | iOS 9.3.5 (Darwin 15.6.0), 32 bits (armv7)                                |
+| Jailbreak | ya hecho, pero se perdía al reiniciar y había que relanzarlo desde Safari |
+| Acceso    | SSH como root con la contraseña de fábrica (`alpine`)                     |
+
+Lo primero fue comprobar desde el homelab que el iPad estaba vivo: lease DHCP en el router, puerto 22 abierto y banner `OpenSSH_6.7`. Eso ya dice que el jailbreak estaba activo, porque `sshd` solo corre si el sistema está liberado.
+
+> [!NOTE]
+> Todo esto lo empecé siguiendo un vídeo que explica la parte principal del jailbreak. Dejo su enlace al final, en la sección «Vídeo de referencia».
+
+## 1. El jailbreak: semi-untethered y untethered
+
+El jailbreak es lo que permite instalar software fuera del App Store, entrar por SSH y retocar el sistema. Pero no todos son igual de «permanentes», y eso decide cómo es el día a día con el iPad:
+
+- **_Semi-untethered_:** al reiniciar, el iPad arranca con normalidad pero sin jailbreak. Para recuperarlo hay que volver a lanzar el exploit desde Safari.
+- **_Untethered_:** el jailbreak se reactiva solo durante el arranque. No tienes que hacer nada.
+
+### Carbon: el jailbreak (semi-untethered en iOS 9.3.5)
+
+Mi iPad ya estaba liberado con phoenixpwn, pero para afianzar el jailbreak opté por **Carbon** (`carbon.sep.lol`), una web que explota WebKit en dispositivos de 32 bits con iOS 8.0-9.3.6: abres la página en Safari, instalas los certificados que indica la web, tocas «Run» y listo, sin PC, AltStore ni cable. Según su [guía de uso](https://ios.cfw.guide/using-carbon), solo es untethered hasta iOS 9.3.4; en la 9.3.5 y la 9.3.6, como mi iPad, es _semi-untethered_: hay que repetir el exploit tras cada reinicio.
+
+> [!NOTE]
+> Este es el único paso que tendrías que hacer personalmente. El resto puedes dárselo a tu Hermes, Claude Code, Codex o el harness que uses en tu día a día.
+
+Para que el jailbreak sobreviva a los reinicios existe un _untether_, que se instala después por SSH. Lo explico en la sección 7, una vez hecha la copia de seguridad de la sección 6.
+
+## 2. Entrar por SSH a un servidor de 2014
+
+El OpenSSH 6.7 del iPad es tan viejo que un cliente moderno (OpenSSH 10) se niega a hablar con él:
+
+```text
+no matching host key type found. Their offer: ssh-rsa,ssh-dss
+```
+
+Se arregla en el cliente, sin tocar el iPad:
+
+```bash
+ssh -o HostKeyAlgorithms=+ssh-rsa root@IP_DEL_IPAD
+```
+
+Un par de cosas más que te ahorrarán tiempo:
+
+- **El shell del iPad es mínimo.** No hay `head`, `tail`, `wc`, `awk`, `id`, `curl` ni `apt-get`. Si encadenas una tubería con alguno de ellos, no falla con un error claro: devuelve vacío. Lo que haya que filtrar se filtra en el PC.
+- **Cambia el acceso cuanto antes.** Cambié la contraseña de root y autoricé claves ed25519 (una del servidor desde el que trabaja el agente, otra de mi PC). Dejar las credenciales `root/alpine` en una red es una invitación para hackers o gente malintencionada: es la contraseña por defecto de medio mundo en iOS 9. Si quieres repasar el endurecimiento de SSH en un servidor normal, tienes la [guía de SSH seguro](/blog/configurar-servidor-ssh-seguro-linux/).
+
+## 3. Revisar y limpiar las fuentes de Cydia
+
+Cydia es la tienda de paquetes que se instala con el jailbreak, y guarda una lista de repositorios (fuentes) que, tras años, en su mayoría están muertos. De las 12 que tenía, **cuatro estaban muertas** (`repo.lauren.sh` ni resuelve, `cydia.akemi.ai` y su `/beta` devuelven 522, `cydia.iphonecake.com` es un dominio aparcado). Las eliminé, y ahí vino el primer tropiezo.
+
+### El primer gran tropiezo: editar `sources.list` no sirve
+
+Quité las fuentes muertas editando `sources.list` y a los pocos minutos **habían vuelto**. Cydia regenera ese fichero al arrancar desde su fichero de preferencias (un `plist`) `/var/mobile/Library/Preferences/com.saurik.Cydia.plist`, clave `CydiaSources`. El procedimiento correcto:
+
+1. `killall Cydia` y copia de seguridad del plist.
+2. Editar el plist en el PC con `plistlib` (es binario), respetando el propietario `mobile:mobile`.
+3. `killall cfprefsd` antes y después de reemplazarlo; si no, el demonio pisa tu cambio con su caché.
+4. `uiopen cydia://`: Cydia regenera `sources.list` y refresca solo.
+
+Y un truco útil: para forzar el refresco, borra `CacheState.plist` y abre Cydia; en 20-50 s descarga todas las listas.
+
+### Detalles avanzados: cómo comprobar si una fuente sirve
+
+Comprobé cada fuente pidiendo su `Release` y `Packages` con el mismo User-Agent que usa Cydia y mirando la fecha real del `Packages`. Tres cosas que merece la pena saber:
+
+- **Un 404/403 en la raíz de un repo no significa que esté muerto.** Los repos con distribución (`apt.saurik.com ios/1290.11 main`, BigBoss) cuelgan de `/dists/...`.
+- **No todos los `https` funcionan, así que no pases `http` a `https` a ciegas.** El apt del iPad usa OpenSSL 0.9.8 y no completa el TLS de servidores modernos. Un repo que solo sirve por https moderno es, en la práctica, inutilizable desde el iPad; otros `https` sí responden bien (varios de mi lista de más abajo). La prueba es que Cydia los lea, no el esquema de la URL.
+- **Que un repo moderno tenga paquetes `iphoneos-arm` no significa que instalen en iOS 9.** De Chariz solo 256 de 1333 paquetes eran compatibles, y de Havoc 1165 de 3846. Mira el `Depends: firmware (>= X)` antes de proponerlos.
+
+### Mi lista de fuentes de Cydia
+
+Estas son las fuentes que tengo ahora en Cydia, por si te sirven de punto de partida. Todas me funcionan en el iPad, incluidas las que van por `https`. Algunas son de repos modernos (Chariz, Havoc) donde solo una parte de los paquetes instala en iOS 9, así que mira siempre el `Depends` antes de instalar, como vimos antes.
+
+| #   | Fuente                 | URL                                                        |
+| --- | ---------------------- | ---------------------------------------------------------- |
+| 1   | BigBoss                | `http://apt.thebigboss.org/repofiles/cydia/` (stable main) |
+| 2   | Apple Skyglow          | `http://cydia.skyglow.es/`                                 |
+| 3   | julioverne             | `http://julioverne.github.io/`                             |
+| 4   | AdrienRL               | `https://adrienrl1.github.io/cydia/`                       |
+| 5   | himais0giiiin (YTNine) | `https://cydia.himais0giiiin.com/`                         |
+| 6   | dgh0st                 | `https://dgh0st.github.io/`                                |
+| 7   | Havoc                  | `https://havoc.app/`                                       |
+| 8   | iVintageRepo           | `https://ivintagelover.github.io/repo/`                    |
+| 9   | LukeZGD (iocaste)      | `https://lukezgd.github.io/repo/`                          |
+| 10  | opa334                 | `https://opa334.github.io/`                                |
+| 11  | Chariz                 | `https://repo.chariz.com/`                                 |
+| 12  | sqmrak (Yozora)        | `https://sqmrak.github.io/sqmrakdev/`                      |
+| +   | Telesphoreo (saurik)   | `http://apt.saurik.com/` (ios/1290.11 main)                |
+
+## 4. YouTube: de TubeReplacer a YTNine
+
+YouTube fue lo que más vueltas dio.
+
+**Primera vía: TubeReplacer.** Un tweak (modificación del sistema que se instala desde Cydia) que parchea la app oficial antigua. Instalé la app YouTube 2.0.0 con `ipainstaller` y TubeReplacer. Con la 1.3.0 la app petaba con `EXC_BAD_ACCESS` en el propio tweak; con la 2.0.0 funcionó cambiando el ajuste de stream a «TV Simply» (360p).
+
+**Segunda vía, la buena: YTNine.** Un cliente de YouTube rediseñado para iOS 6-9 (`com.himais0giiiin.ytnine`, con repo propio). Instalado y abierto: «No se ha encontrado ningún formato reproducible». El log interno (`/var/mobile/ytnine.log`) mostraba que YouTube ya no ofrece el formato de vídeo sencillo que esta app esperaba. La solución de la comunidad es **YTNinePlaybackFix**, un tweak que pide el vídeo y el audio por separado con otro cliente y los junta al vuelo en un pequeño servidor local del propio iPad. Tras instalarlo y reabrir, **el vídeo reproduce**. Desinstalé TubeReplacer y la app oficial, que ya sobraban, y dejé YTNine en tema oscuro y 360p por defecto desde su plist de preferencias.
+
+## 5. Que se vea moderno: Solid Glass 26 y compañía
+
+Aquí empezó la parte estética. Instalé:
+
+| Pieza                                                              | Para qué                                   |
+| ------------------------------------------------------------------ | ------------------------------------------ |
+| Anemone 2 (ya estaba) y el tema **Solid Glass 26** (variante Dark) | iconos estilo «Liquid Glass» de iOS 26     |
+| Harbor                                                             | efecto de magnificación en el dock         |
+| NoSlowAnimations                                                   | animaciones más rápidas                    |
+| Shy Page Dots                                                      | oculta los puntos de página                |
+| Xen HTML y **LockTime26**                                          | reloj de pantalla de bloqueo estilo iOS 26 |
+
+<Figure
+  src="/images/blog/resucitar-ipad-mini-2012-jailbreak-ios9/01-inicio-tema-oscuro.webp"
+  alt="Pantalla de inicio del iPad mini con el tema oscuro Solid Glass 26 y los iconos sin etiquetas"
+  caption="Pantalla de inicio con la variante Dark de Solid Glass 26 y sin etiquetas."
+/>
+
+Para el fondo de pantalla generé una imagen con IA (FLUX.1 schnell en Cloudflare: cintas de cristal azul y violeta sobre negro) y la convertí al formato interno de fondos de iOS 9 (`cpbitmap`). Como el iPad mini se gira, la imagen es cuadrada (1262×1262).
+
+<Figure
+  src="/images/blog/resucitar-ipad-mini-2012-jailbreak-ios9/02-inicio-fondo-nuevo.webp"
+  alt="Pantalla de inicio con el fondo de cintas azules y violetas generado con IA"
+  caption="Pantalla de inicio con el fondo propio."
+/>
+
+<Figure
+  src="/images/blog/resucitar-ipad-mini-2012-jailbreak-ios9/03-bloqueo-reloj-ios26.webp"
+  alt="Pantalla de bloqueo con el reloj grande estilo iOS 26 sobre el fondo azul"
+  caption="Pantalla de bloqueo con LockTime26. Esta captura es previa al arreglo del idioma: la fecha aún sale en inglés."
+/>
+
+### Cosas que no salieron a la primera
+
+- **Un tweak que no era lo que parecía.** Propuse `sbpagecontrol` para los puntos de página: existe en un repo activo y el nombre encaja, pero su `Depends` exige `firmware (>= 14.0)`. Moraleja repetida: **lee el `Depends` antes de instalar**, no te fíes de que «está en el repo».
+- **El reloj no salía.** En Xen HTML hay que dar un tamaño explícito al widget, y desactivé el demonio `widgetinfod`, que entra en bucle de fallos en iOS 9.3.5 y que este widget no necesita. La fecha salía en inglés y en formato de 12 h: parcheé el widget y pasé `use24Hour: true`.
+- **Reloj descentrado en horizontal.** Con tamaño fijo se descentraba al girar; lo arregló marcarlo como `isFullscreen`.
+
+<Figure
+  src="/images/blog/resucitar-ipad-mini-2012-jailbreak-ios9/04-bloqueo-horizontal.webp"
+  alt="Pantalla de bloqueo en horizontal con el reloj y la fecha en español, descentrados hacia la izquierda"
+  caption="Bloqueo en horizontal: el reloj sale descentrado antes de marcarlo como isFullscreen."
+/>
+
+- **El dock salía gris.** No es un fallo: en iOS 9 es un cristal esmerilado y sobre fondo oscuro se ve gris. Xen HTML tiene la opción interna `SBHideDockBlur`.
+- **Iconos de Ajustes de distinto tamaño.** El tema solo trae los iconos de Ajustes para pantallas Retina y el iPad mini 1ª gen no lo es, así que unos se veían con tamaño distinto a otros. Generé las versiones para pantalla normal.
+- **Carpetas abiertas con fondo gris sólido** (el blur de iOS 9 en un dispositivo 1×). El tweak **TransparentFolders** lo resuelve.
+
+<Figure
+  src="/images/blog/resucitar-ipad-mini-2012-jailbreak-ios9/05-carpeta-transparente.webp"
+  alt="Una carpeta abierta con fondo transparente sobre el fondo de pantalla"
+  caption="Carpeta abierta ya transparente gracias a TransparentFolders."
+/>
+
+<Figure
+  src="/images/blog/resucitar-ipad-mini-2012-jailbreak-ios9/06-ajustes-tweaks.webp"
+  alt="Ajustes de iOS 9 en la sección General, con los iconos del tema Solid Glass 26 en la barra lateral y el nombre de la red Wi-Fi tapado"
+  caption="Ajustes con los iconos del tema aplicados."
+/>
+
+## 6. Copia de seguridad antes de lo gordo
+
+Antes de instalar iocaste (sección 7), que modifica el arranque, hice una copia del estado completo desde el homelab: 22 MB comprimidos con los plists de preferencias, el tema con los retoques, los dylibs de los tweaks, los widgets, las claves y los `.deb` clave, más la lista de paquetes (`dpkg --get-selections`). Con eso, un reinicio fallido se arregla volviendo a hacer el jailbreak y volcando el tar. Si quieres montar algo parecido para tus servidores, mira [backups incrementales con rsync](/blog/backup-incremental-rsync-servidores-linux/).
+
+## 7. Instalar iocaste: el untether
+
+Con la copia de la sección 6 ya hecha, instalé **iocaste untether** (`com.staturnz.iocaste`, del repo de LukeZGD). No es un jailbreak nuevo ni sustituye a Carbon: lo que hace es relanzar el jailbreak por ti al arrancar, y con eso lo convierte en la práctica en _untethered_. Así cambia el arranque:
+
+```text
+SIN untether                          CON iocaste
+─────────────                         ───────────
+ 1. Reinicio                           1. Reinicio
+      │                                     │
+      ▼                                     ▼
+ 2. iOS arranca sin jailbreak          2. launchd ejecuta wifiFirmwareLoader
+      │                                     │  (ahora enlace a dhcpd)
+      ▼                                     ▼
+ 3. Abrir Safari → carbon.sep.lol      3. iocaste relanza el jailbreak solo
+      │                                     │
+      ▼                                     ▼
+ 4. Tocar «Run» y esperar              4. sshd y Cydia arrancan
+      │
+      ▼
+ 5. sshd y Cydia arrancan
+```
+
+Se instala con `dpkg -i` y sustituye `/usr/libexec/wifiFirmwareLoader`, que el sistema ejecuta al arrancar, por un enlace a `/usr/libexec/dhcpd` (el original queda como `_orig`). Esto es lo que observé en mi iPad: no he encontrado documentación oficial del paquete.
+
+Lo probé con un reinicio de verdad: apagar, encender y, sin tocar Safari, `sshd` y el arranque de Cydia (la tienda de paquetes del jailbreak, `com.saurik.Cydia.Startup`) estaban vivos en `launchctl list`. Funciona.
+
+Lo que ganas es comodidad: el iPad se reinicia sin que tengas que hacer nada. Lo que pierdes es margen de error, porque iocaste toca un fichero del arranque. Por eso conviene tener hecha la copia de seguridad antes de instalarlo.
+
+### Efecto secundario: `sbreload` deja de funcionar
+
+`sbreload` es el comando que reinicia la pantalla de inicio (el «respring») y que uso tras cada cambio de tema o de tweak. Después de instalar iocaste deja de funcionar: busca un fichero de SpringBoard en una ruta donde ya no está. Tienes dos opciones, y **parchear es solo opcional**:
+
+- **Opción sencilla: `killall -9 SpringBoard`.** Cierra SpringBoard a la fuerza y el sistema lo relanza solo. Funciona sin problema; solo hay que acordarse de usarlo en lugar de `sbreload`.
+- **Parchear `sbreload` (opcional).** Parcheé el comando con la ruta nueva, con ayuda de la IA, para seguir usándolo como siempre. Es más cómodo, pero también más complicado: implica modificar un binario del sistema. **No es necesario** y lo dejo a tu criterio. El detalle está más abajo.
+
+> [!WARNING]
+> `sbreload` pertenece al paquete `uikittools`. Si una actualización de ese paquete reinstala el binario original, el parche se pierde y vuelve el fallo. Con `killall -9 SpringBoard` no te afecta.
+
+### Detalles avanzados: la causa y el parche de `sbreload`
+
+El fallo, tal cual sale:
+
+```text
+sbreload: CFURLCreateDataAndPropertiesFromResource(/System/Library/LaunchDaemons/com.apple.SpringBoard.plist) failed: -10
+sbreload: propertyList is NULL
+```
+
+`sbreload` busca el plist de SpringBoard en `/System/Library/LaunchDaemons/`, y ese fichero ya no está ahí. Está en `/Library/LaunchDaemons/` (lo comprobé con `ls`; que fuera iocaste quien lo movió es una deducción, porque el fallo apareció justo después de instalarlo).
+
+El binario lleva la ruta antigua incrustada dos veces: una para leer el plist y otra dentro de un `launchctl unload`. Sustituí las dos por la ruta nueva. Como es más corta, el hueco se rellena con ceros, así que el binario sigue midiendo exactamente lo mismo (51 968 bytes) y la lógica no cambia: son 108 bytes distintos en total. Antes guardé el original como `/usr/bin/sbreload.orig-ios935`, y deshacerlo es copiarlo encima.
+
+Lo comprobé comparando el parcheado con el original byte a byte y ejecutándolo: SpringBoard cambió de PID (1420 → 1500), salió con código 0 y la salida era la de un `sbreload` sano (`launchctl unload SpringBoard.plist`, `waiting for kill(1420) != 0...`). No hay enlaces simbólicos ni scripts auxiliares.
+
+## 8. «Almacenamiento casi lleno»: la partición que nadie mira
+
+Tras reiniciar salía el aviso de almacenamiento casi lleno en cada arranque, aunque `/private/var` tenía 9 GB libres. La causa: la **partición del sistema `/`** (2,1 GB) estaba al 99 %, con solo 35 MB libres. Es el clásico del jailbreak: Cydia instala en `/` y se llena.
+
+La solución sin borrar nada es mover datos grandes de `/` a `/private/var/mobile/sysdata/` y dejar un enlace simbólico en su sitio. Resultado: de 35 MB a **522 MB libres** (76 % usado), y el aviso no volvió a salir. Y un reflejo útil para el futuro: comprueba el espacio de las dos particiones antes de cada instalación.
+
+```bash
+# Comprueba el espacio de AMBAS particiones antes de cada dpkg -i
+df -h / /private/var
+```
+
+> [!CAUTION]
+> Mover carpetas de `/System` y `/usr` es tocar el sistema. Hazlo con la copia de la sección 6 hecha, de una en una y reiniciando para comprobar que todo arranca; así sabes qué movimiento rompió algo.
+
+### Detalles avanzados: qué moví y cómo deshacerlo
+
+Moví datos de idioma y recursos que casi no se usan: `/System/Library/LinguisticData`, `/usr/share/{mecabra,tokenizer,icu,langid}` y `/System/Library/PreinstalledAssets`. Deshacerlo es quitar el symlink y devolver la carpeta a su sitio.
+
+## 9. Un navegador moderno: Yozora
+
+Safari en iOS 9 no abre casi nada actual. **Yozora** es un port de WebKit moderno para iOS 5 en adelante que, según su descripción, trae JIT, WebGL 2, WebAssembly y MediaSource. Tiene repo Cydia oficial y hay que elegir el paquete de 32 bits (`com.sqmrak.yozora.armv7`); el de arm64 entra en conflicto.
+
+El problema era el sitio: el deb pesa 68 MB y descomprimido ocupa 123 MB en `/`. Dos intentos:
+
+1. Moverlo a `sysdata` y dejar un symlink en `/Applications`. **No funciona**: SpringBoard no sigue el symlink y el icono no aparece.
+2. Devolver el bundle real a `/Applications/Yozora.app` y compensar el espacio moviendo a `sysdata` otros dos pesos muertos: una imagen de ramdisk de actualización de 47 MB y las fuentes CJK de `LanguageSupport` (74 MB).
+
+Tras `uicache` y un respring (reiniciar la interfaz, llamada SpringBoard), el icono aparece en el dock. Carga webs actuales y va rápido para un A5. Un detalle: hasta iOS 14 no se puede elegir navegador por defecto, así que los enlaces desde otras apps siguen yendo a Safari.
+
+## 10. Lo que no funcionó: pasar ficheros al iPad
+
+También probé a subir PDFs sin iTunes con apps de servidor FTP:
+
+- **Easy FTP Pro** se cuelga al activar su servidor (el sistema lo mata por bloquear la aplicación).
+- **FTP Server (Savy Soda)** se cierra al abrirse y ni deja crash log.
+
+Las desinstalé. Al final no hace falta nada: **SFTP con el OpenSSH que ya está instalado** (FileZilla o WinSCP al puerto 22) y dejar los ficheros directamente en la carpeta de la app. Cero instalaciones. Filza incluye además un servidor WebDAV, por si prefieres eso.
+
+## 11. Extra: AppDrop, una tienda de apps para no depender del App Store
+
+En un iPad con iOS 9.3.5 el App Store ya no sirve de mucho. Casi todo lo que sale pide iOS 10 o superior y, si inicias sesión, solo te ofrece la «última versión compatible» de las apps que sigan publicadas. Las que Apple ha retirado no están.
+
+**AppDrop** (`ca.adrien.appdrop`) lo resuelve sin tocar el App Store. Es un proyecto de Adrien Ruest-Lorquet: el código y las descargas están en [GitHub](https://github.com/AdrienRL1/AppDrop) y se instala desde Cydia con el repositorio `https://adrienrl1.github.io/cydia/`, que ya estaba en mi lista de fuentes.
+
+Lo que me ha resultado útil:
+
+- **Catálogo grande de apps antiguas.** Decenas de miles de apps, organizadas por categorías y con buscador. Tiene un acceso directo de «más descargadas» y un contador de descargas por app.
+- **Elige la versión que sí instala.** Según su ficha, ofrece siempre la última versión instalable y no cifrada. Si una app se rechaza, te dice por qué (por ejemplo «requiere iOS 7.0 y tu sistema es 5.1.1») en vez de un reintento genérico.
+- **Confirma que la instalación fue real.** Desde la versión 3.2.1.1 comprueba con el sistema que la app se ha registrado antes de decir «Instalado».
+
+Con ella instalé PDF Max, el lector de PDF donde guardo mis libros.
+
+> [!WARNING]
+> Muchos IPAs de colecciones del App Store vienen cifrados con FairPlay (`cryptid = 1`). Esas apps piden iniciar sesión en iTunes o mueren al abrirse sin dejar ni un crash log. Me pasó con ezPDF Reader, Foxit, Adobe Reader y WiFi Transfer. Antes de instalar un IPA por mi cuenta compruebo `LC_ENCRYPTION_INFO` en el binario. AppDrop lo evita en teoría, pero lo verifico igualmente.
+
+### Detalles adicionales de AppDrop
+
+- **Tamaño del catálogo.** La cifra exacta varía según la fuente (la ficha que consulté hablaba de más de 43.000 apps; el README actual cita bastantes más), así que tómala como orden de magnitud.
+- **Por qué comprueba la instalación.** Es un problema real: `ipainstaller` devuelve el mismo código de salida cuando rechaza una app que cuando la instala.
+- **Está pensado para iPad.** Tiene 17 temas con modo oscuro, favoritos con carpetas y varios idiomas.
+- **Piezas reutilizables.** Depende de AppSync Unified (para instalar IPAs sin firmar) y de `ipainstaller`. Esas dos piezas me sirvieron para instalar por SSH todo lo demás que venía como IPA, como YouTube y PDF Max.
+- **Catálogo en el PC.** Es el mismo que se puede consultar desde el PC (`catalog.db`, unos 98 MB en SQLite), lo que permite filtrar por iOS mínimo y comprobar el cifrado antes de tocar el iPad.
+
+## Lecciones
+
+1. **Lee el `Depends` y el cifrado antes de instalar.** Un nombre en un repo no implica compatibilidad, y los IPA del App Store pueden venir cifrados con FairPlay.
+2. **Cydia manda por su plist, no por `sources.list`.** Y reinicia `cfprefsd` al tocar preferencias.
+3. **Copia de seguridad antes del untether.** Un arranque fallido en un dispositivo sin recovery fácil cuesta caro.
+4. **Mira las particiones, no solo «el almacenamiento».** El aviso era de `/`, no de los datos.
+5. **Un symlink no vale para todo.** El bundle de una app en `/Applications` debe estar real; el resto se puede enlazar.
+6. **Cambia las credenciales por defecto**, aunque sea un iPad viejo en casa.
+7. **Documenta cada paso con su rollback.** Todo lo de arriba tiene un `dpkg -r` o un `cp -p` asociado; ese es el único motivo por el que me atreví a ir tan deprisa.
+
+## Estado final
+
+- Jailbreak **untethered** probado con reinicio real.
+- Fuentes de Cydia limpias: sin repos muertos y con los nuevos que hicieron falta (YTNine, Yozora, iocaste).
+- Tema Solid Glass 26 oscuro, fondo propio y reloj de bloqueo estilo iOS 26.
+- YouTube funcionando (YTNine y PlaybackFix, 360p).
+- Navegador moderno (Yozora).
+- `/` al 76 % con 500 MB libres.
+- Acceso por SSH con claves y contraseña cambiada.
+
+Ha pasado de ser un trasto a ser una tablet útil. Lo más valioso no fue ningún tweak concreto, sino descubrir cuánta documentación y cuántos repos de gente que mantiene en 2026 cosas para iOS 9 siguen vivos.
+
+## Vídeo de referencia
+
+Todo esto empezó con un vídeo de [TechTalkDad](https://www.youtube.com/@techtalkdad): [«I Saved This Old Unsupported iPad Mini From The Trash... With This Jailbreak!»](https://www.youtube.com/watch?v=8iAOTDyncMs). Explica la parte principal del jailbreak, que se queda en semi-untethered (hay que repetirlo tras cada reinicio, de ahí que yo añadiera después el untether de la sección 7), y también cómo usar AppDrop, la tienda de apps del extra. Si vas a seguir los pasos en tu propio iPad, empieza por ahí.
+
+> [!NOTE]
+> ✍️ Transparencia: Este artículo ha sido creado con el apoyo de herramientas de inteligencia artificial. Toda la información técnica ha sido revisada y validada por el autor antes de su publicación.
