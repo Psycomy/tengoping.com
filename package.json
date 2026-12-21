@@ -20,7 +20,7 @@
     "@astrojs/rss": "^4.0.20",
     "@astrojs/sitemap": "^3.7.8",
     "@resvg/resvg-js": "^2.6.2",
-    "astro": "^7.5.0",
+    "astro": "^7.5.2",
     "astro-pagefind": "^2.0.1",
     "satori": "^0.64.3",
     "sharp": "^0.35.6"
